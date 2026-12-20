@@ -894,6 +894,15 @@ per-format overrides, which are tedious to redo. A **saved design** is the same
 record under a name, so you can come back to last quarter's hiring ad and change
 the role.
 
+**Each tab keeps a draft of its own** (`draft:<tab>`, the tab's name kept in
+sessionStorage). With one shared draft, two tabs of the builder kept whichever
+changed last, and a reload of the other opened its neighbour's design with its
+own new layers gone. Now a reload opens the tab's own draft, a new tab opens
+the draft changed last by any tab, and the newest eight are kept. Chosen over a
+"changed in another tab" warning because it loses nothing and puts no new
+words or decision on screen; the cost is that a closed tab's draft is kept but
+only opens again if it is the newest. `tests/browser/tabs.test.ts` holds it.
+
 One ordering bug is designed out rather than fixed later: the autosave writer is
 gated on the restore having finished. Without that gate the empty initial state
 gets written over the draft in the same tick the page opens — the classic way an

@@ -386,18 +386,83 @@ export function artworkNames(
 
 /* ---------------------------------------------------------------- storage */
 
+/* ONE DRAFT PER TAB.
+ *
+ * There used to be one draft, and two tabs of the builder both wrote it, so
+ * whichever tab changed last won: a reload of the other tab opened its
+ * neighbour's design and its own new layers were gone (Godzilla, 19 Dec 2026).
+ * So each tab writes a draft of its own, `draft:<tab>`, and remembers which in
+ * sessionStorage, which a reload keeps and a new tab does not have.
+ *
+ *   - a reload opens the tab's own draft, whatever the other tabs did;
+ *   - a new tab opens the draft changed last, by any tab, as before - the old
+ *     single `draft` counts too, so the one written before this still opens;
+ *   - every load moves to a fresh name, so a duplicated tab (which copies
+ *     sessionStorage) stops sharing its original's draft from its first save.
+ *
+ * Chosen over warning across tabs (a BroadcastChannel and a "this changed in
+ * another tab" notice) because it loses nothing and asks nothing: no words on
+ * screen, no decision mid-edit. The cost is that the drafts of tabs closed
+ * since are kept but not shown, and only the newest KEEP_DRAFTS are kept. */
+const TAB_DRAFT_PREFIX = "draft:";
+const TAB_SESSION_KEY = "studioland-builder-draft";
+export const KEEP_DRAFTS = 8;
+
+/* Which draft this tab had before this load, and the name it writes from now
+ * on. Read once per page load, here, not in loadDraft(): React's StrictMode
+ * runs the restore twice in development, and a second read would find the name
+ * the first one had just written and no draft under it. */
+const [priorDraftKey, tabDraftKey] = (() => {
+  const mine = `${TAB_DRAFT_PREFIX}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  try {
+    const prior = globalThis.sessionStorage?.getItem(TAB_SESSION_KEY) ?? null;
+    globalThis.sessionStorage?.setItem(TAB_SESSION_KEY, mine);
+    return [prior, mine];
+  } catch {
+    return [null, mine]; // no sessionStorage: every load counts as a new tab
+  }
+})();
+
+/** The drafts to keep, newest first: the one to open is the first. */
+export function newestDrafts(
+  drafts: { key: string; value: unknown }[],
+  keep = KEEP_DRAFTS,
+): { key: string; value: unknown }[] {
+  const when = (v: unknown) => (isObj(v) ? num(v.updated, 0) : 0);
+  return drafts
+    .filter((d) => isObj(d.value))
+    .sort((x, y) => when(y.value) - when(x.value))
+    .slice(0, keep);
+}
+
 /* Writes are best-effort, like the library's. Losing a draft is a nuisance;
  * an unhandled rejection while someone is typing is worse. */
 export async function saveDraft(design: Omit<Design, "version" | "name">): Promise<void> {
   try {
-    await kvSet(DRAFT_KEY, { ...design, version: 1, name: "" });
+    await kvSet(tabDraftKey, { ...design, version: 1, name: "" });
   } catch {
     /* not fatal */
   }
 }
 
 export async function loadDraft(): Promise<unknown> {
-  return kvGet(DRAFT_KEY).catch(() => undefined);
+  try {
+    if (priorDraftKey) {
+      const own = await kvGet(priorDraftKey);
+      if (own !== undefined) return own;
+    }
+    const keys = [DRAFT_KEY, ...(await kvKeys(TAB_DRAFT_PREFIX))];
+    const all = [];
+    for (const key of keys) all.push({ key, value: await kvGet(key) });
+    const kept = newestDrafts(all);
+    // The ones past the newest few, so closed tabs do not pile up for ever.
+    for (const d of all) {
+      if (d.value !== undefined && !kept.includes(d) && d.key !== tabDraftKey) await kvDelete(d.key);
+    }
+    return kept[0]?.value;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function saveDesign(name: string, design: Omit<Design, "version" | "name">) {
