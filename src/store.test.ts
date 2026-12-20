@@ -326,3 +326,20 @@ test("a text or shape layer contributes no artwork name", () => {
   );
   assert.deepEqual(artworkNames(shared, {}), []);
 });
+
+/* One draft per tab (Godzilla, 19 Dec 2026): a new tab opens the draft changed
+ * last, the old single draft counting like any other, and only the newest few
+ * are kept. */
+test("a new tab opens the draft changed last, and old drafts are let go", async () => {
+  const { newestDrafts } = await import("./store.ts");
+  const drafts = [
+    { key: "draft", value: { updated: 5 } },
+    { key: "draft:a", value: { updated: 9 } },
+    { key: "draft:b", value: { updated: 7 } },
+    { key: "draft:junk", value: "not a draft" },
+    { key: "draft:none", value: undefined },
+  ];
+  assert.deepEqual(newestDrafts(drafts).map((d) => d.key), ["draft:a", "draft:b", "draft"]);
+  assert.deepEqual(newestDrafts(drafts, 2).map((d) => d.key), ["draft:a", "draft:b"]);
+  assert.deepEqual(newestDrafts([]), []);
+});

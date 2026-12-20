@@ -288,14 +288,20 @@ test("a saved design can be made the one a blank start opens", async () => {
     .click();
   await ed.page.waitForTimeout(400);
 
-  // Clear only the draft, keeping the saved design and the star.
+  // Clear only the drafts (one per tab, see store.ts), keeping the saved
+  // design and the star.
   await ed.page.evaluate(
     () =>
       new Promise((res) => {
         const req = indexedDB.open("studioland-studio", 1);
         req.onsuccess = () => {
           const tx = req.result.transaction("kv", "readwrite");
-          tx.objectStore("kv").delete("draft");
+          const store = tx.objectStore("kv");
+          store.getAllKeys().onsuccess = (e) => {
+            for (const k of (e.target as IDBRequest<IDBValidKey[]>).result) {
+              if (String(k) === "draft" || String(k).startsWith("draft:")) store.delete(k);
+            }
+          };
           tx.oncomplete = () => res(null);
         };
       }),

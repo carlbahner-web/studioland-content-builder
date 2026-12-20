@@ -27,7 +27,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { readdirSync } from "node:fs";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 
 const PORT = 5199;
 export const BASE = `http://localhost:${PORT}/`;
@@ -107,6 +107,14 @@ export async function newPage(opts: { phone?: boolean } = {}): Promise<Page> {
   return browser!.newPage({ viewport: { width: 1440, height: 1000 } });
 }
 
+/* A browser context of its own, for a spec that needs two tabs sharing one
+ * browser's storage: `browser.newPage()` gives every page a context of its own,
+ * so two of those can never see each other's drafts. */
+export async function newContext(): Promise<BrowserContext> {
+  await start();
+  return browser!.newContext({ viewport: { width: 1440, height: 1000 } });
+}
+
 export type Editor = {
   page: Page;
   /** Every console error and uncaught exception seen so far. */
@@ -135,9 +143,13 @@ export type Editor = {
  * a suite that tests the tool and one that tests whatever the last spec left
  * behind - drafts, saved designs, uploads and the starred starting point all
  * live there. */
-export async function open(opts: { keepStorage?: boolean } = {}): Promise<Editor> {
+export async function open(
+  opts: { keepStorage?: boolean; context?: BrowserContext } = {},
+): Promise<Editor> {
   await start();
-  const page = await browser!.newPage({ viewport: { width: 1440, height: 1000 } });
+  const page = opts.context
+    ? await opts.context.newPage()
+    : await browser!.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
   page.on("console", (m) => {
